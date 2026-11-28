@@ -126,9 +126,9 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "byondapi"
-version = "0.5.14"
+version = "0.5.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b8a7097daa6316edba08830dafec10e28f4d844888ca87c1daae5be8e7a535e"
+checksum = "1909b76585566c78680d8ff8436c0fde986b47eef8f7696da1b5d6378a272da3"
 dependencies = [
  "byondapi-macros",
  "byondapi-sys",
@@ -150,9 +150,9 @@ dependencies = [
 
 [[package]]
 name = "byondapi-sys"
-version = "0.12.3"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fcca4fc87785dbf0365f66bfcbca2f84b94360ae14c0c36d5879f4e8b56baf7"
+checksum = "8272decae43382a7430253b96d136c283983bd0b9e9c6a1d18a0640754bc6cdd"
 dependencies = [
  "bindgen",
  "doxygen-rs",
