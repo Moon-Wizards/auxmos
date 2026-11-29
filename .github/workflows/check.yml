@@ -2,20 +2,22 @@ name: Check compile
 on: pull_request
 jobs:
     linux-build:
-        runs-on: ubuntu-20.04
+        runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v4
-            - uses: actions-rs/toolchain@v1
+
+            - uses: dtolnay/rust-toolchain@stable
               with:
-                  toolchain: stable
-                  target: i686-unknown-linux-gnu
-                  override: true
+                  targets: i686-unknown-linux-gnu
+                  components: rustfmt
 
             - name: Install g++-multilib
               run: |
-                  sudo apt update
-                  sudo apt install g++-multilib -y
+                  sudo apt-get update
+                  sudo apt-get install -y g++-multilib
+
             - name: Check formatting
               run: cargo fmt --all -- --check
+
             - name: Check auxmos build
               run: cargo check --target=i686-unknown-linux-gnu --release --features citadel_reactions
