@@ -394,6 +394,13 @@ where
 	f(TURF_GASES.read().as_ref().unwrap())
 }
 
+/// Resolves a deferred callback's turf id, or None if the turf was replaced or deleted
+/// before the callback ran. Touching a stale BYOND ref crashes the API.
+fn turf_by_id(id: TurfID) -> Option<ByondValue> {
+	with_turf_gases_read(|arena| arena.map.contains_key(&id))
+		.then(|| ByondValue::new_ref(ValueType::Turf, id))
+}
+
 fn with_turf_gases_write<T, F>(f: F) -> T
 where
 	F: FnOnce(&mut TurfGases) -> T,

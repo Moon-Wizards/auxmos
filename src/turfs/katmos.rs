@@ -728,8 +728,11 @@ fn send_pressure_differences(
 ) {
 	for (amt, cur_turf, adj_turf) in pressures {
 		drop(sender.try_send(Box::new(move || {
-			let turf = ByondValue::new_ref(ValueType::Turf, cur_turf);
-			let other_turf = ByondValue::new_ref(ValueType::Turf, adj_turf);
+			let (Some(turf), Some(other_turf)) =
+				(super::turf_by_id(cur_turf), super::turf_by_id(adj_turf))
+			else {
+				return Ok(());
+			};
 			turf.call_id(
 				byond_string!("consider_pressure_difference"),
 				&[other_turf, amt.into()],

@@ -321,26 +321,29 @@ fn fdm(
 						.for_each(|(id, diffs)| {
 							let sender = byond_callback_sender();
 							drop(sender.try_send(Box::new(move || {
-								let turf = ByondValue::new_ref(ValueType::Turf, id);
-								for (id, diff) in diffs.iter().copied() {
-									if id != 0 {
-										let enemy_tile = ByondValue::new_ref(ValueType::Turf, id);
-										if diff > 5.0 {
-											turf.call_id(
+								let Some(turf) = super::turf_by_id(id) else {
+									return Ok(());
+								};
+								for (adj_id, diff) in diffs.iter().copied() {
+									if adj_id == 0 {
+										continue;
+									}
+									let Some(enemy_tile) = super::turf_by_id(adj_id) else {
+										continue;
+									};
+									if diff > 5.0 {
+										turf.call_id(
+											byond_string!("consider_pressure_difference"),
+											&[enemy_tile, diff.into()],
+										)
+										.wrap_err("Processing consider pressure differences")?;
+									} else if diff < -5.0 {
+										enemy_tile
+											.call_id(
 												byond_string!("consider_pressure_difference"),
-												&[enemy_tile, diff.into()],
+												&[turf, (-diff).into()],
 											)
 											.wrap_err("Processing consider pressure differences")?;
-										} else if diff < -5.0 {
-											enemy_tile
-												.call_id(
-													byond_string!("consider_pressure_difference"),
-													&[turf, (-diff).into()],
-												)
-												.wrap_err(
-													"Processing consider pressure differences",
-												)?;
-										}
 									}
 								}
 								Ok(())
@@ -403,7 +406,9 @@ fn post_process() {
 
 				if should_react {
 					drop(sender.try_send(Box::new(move || {
-						let turf = ByondValue::new_ref(ValueType::Turf, id);
+						let Some(turf) = super::turf_by_id(id) else {
+							return Ok(());
+						};
 						match turf.read_var_id(byond_string!("air")) {
 							Ok(air) if !air.is_null() => {
 								react_hook(air, turf).wrap_err("Reacting")?;
@@ -417,9 +422,9 @@ fn post_process() {
 
 				if should_update_vis {
 					drop(sender.try_send(Box::new(move || {
-						let turf = ByondValue::new_ref(ValueType::Turf, id);
-
-						//turf is checked for validity in update_visuals
+						let Some(turf) = super::turf_by_id(id) else {
+							return Ok(());
+						};
 						update_visuals(turf).wrap_err("Updating Visuals")?;
 						Ok(())
 					})));
