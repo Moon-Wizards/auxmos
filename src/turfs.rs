@@ -232,12 +232,18 @@ impl TurfGases {
 			self.graph.remove_node(index);
 		}
 	}
-	pub fn update_adjacencies(&mut self, idx: TurfID, adjacent_list: ByondValue) -> Result<()> {
+	pub fn update_adjacencies(&mut self, idx: TurfID, adjacent_list: &ByondValue) -> Result<()> {
 		if let Some(&this_index) = self.map.get(&idx) {
 			self.remove_adjacencies(this_index);
 			adjacent_list
 				.iter()?
-				.filter_map(|(k, v)| Some((k.get_ref().ok()?, v.get_number().unwrap_or(0.0) as u8)))
+				.filter_map(|(mut k, mut v)| {
+					let adj_ref = k.get_ref().ok();
+					let flag = v.get_number().unwrap_or(0.0) as u8;
+					k.decrement_ref();
+					v.decrement_ref();
+					Some((adj_ref?, flag))
+				})
 				.filter_map(|(adj_ref, flag)| Some((self.map.get(&adj_ref)?, flag)))
 				.for_each(|(adj_index, flag)| {
 					let flags = AdjacentFlags::from_bits_truncate(flag);
@@ -437,8 +443,10 @@ fn hook_register_turf(src: ByondValue, flag: ByondValue) -> Result<ByondValue> {
 	}
 	if flag >= 0 {
 		let mut to_insert: TurfMixture = TurfMixture::default();
-		let air = src.read_var_id(byond_string!("air"))?;
-		to_insert.mix = air.read_number_id(byond_string!("_extools_pointer_gasmixture"))? as usize;
+		let mut air = src.read_var_id(byond_string!("air"))?;
+		let mix = air.read_number_id(byond_string!("_extools_pointer_gasmixture"));
+		air.decrement_ref();
+		to_insert.mix = mix? as usize;
 		to_insert.flags = SimulationFlags::from_bits_truncate(flag as u8);
 		to_insert.id = id;
 
@@ -509,12 +517,17 @@ fn determine_turf_flag(src: &ByondValue) -> i32 {
 fn hook_infos(src: ByondValue) -> Result<ByondValue> {
 	let id = src.get_ref()?;
 	with_turf_gases_write(|arena| -> Result<()> {
-		if let Some(adjacent_list) = src
-			.read_var_id(byond_string!("atmos_adjacent_turfs"))
-			.ok()
-			.and_then(|adjs| adjs.is_list().then_some(adjs))
-		{
-			arena.update_adjacencies(id, adjacent_list)?;
+		if let Some(mut adjacent_list) = src.read_var_id(byond_string!("atmos_adjacent_turfs")).ok() {
+			let result = if adjacent_list.is_list() {
+				arena.update_adjacencies(id, &adjacent_list)
+			} else if let Some(&idx) = arena.map.get(&id) {
+				arena.remove_adjacencies(idx);
+				Ok(())
+			} else {
+				Ok(())
+			};
+			adjacent_list.decrement_ref();
+			result?;
 		} else if let Some(&idx) = arena.map.get(&id) {
 			arena.remove_adjacencies(idx);
 		}
@@ -533,20 +546,25 @@ fn hook_infos(src: ByondValue) -> Result<ByondValue> {
 fn update_visuals(src: ByondValue) -> Result<ByondValue> {
 	use super::gas;
 	match src.read_var_id(byond_string!("air")) {
-		Ok(air) if !air.is_null() => {
+		Ok(mut air) if !air.is_null() => {
 			// gas_overlays: list( GAS_ID = list( VIS_FACTORS = OVERLAYS )) got it? I don't
-			let gas_overlays = ByondValue::new_global_ref()
+			let mut glob = ByondValue::new_global_ref()
 				.read_var_id(byond_string!("GLOB"))
-				.wrap_err("Unable to get GLOB from BYOND globals")?
+				.wrap_err("Unable to get GLOB from BYOND globals")?;
+			let mut gas_data = glob
 				.read_var_id(byond_string!("gas_data"))
-				.wrap_err("gas_data is undefined on GLOB")?
+				.wrap_err("gas_data is undefined on GLOB")?;
+			let mut gas_overlays = gas_data
 				.read_var_id(byond_string!("overlays"))
 				.wrap_err("overlays is undefined in GLOB.gas_data")?;
+			glob.decrement_ref();
+			gas_data.decrement_ref();
 			let ptr = air
 				.read_var_id(byond_string!("_extools_pointer_gasmixture"))
 				.wrap_err("air is undefined on turf")?
 				.get_number()
 				.wrap_err("Gas mixture has invalid pointer")? as usize;
+			air.decrement_ref();
 			let overlay_types = GasArena::with_gas_mixture(ptr, |mix| {
 				Ok(mix
 					.enumerate()
@@ -567,13 +585,17 @@ fn update_visuals(src: ByondValue) -> Result<ByondValue> {
 					})
 					.collect::<Vec<_>>())
 			})?;
+			gas_overlays.decrement_ref();
 
-			Ok(src
-				.call_id(
-					byond_string!("set_visuals"),
-					&[overlay_types.as_slice().try_into()?],
-				)
-				.wrap_err("Calling set_visuals")?)
+			let mut overlay_list: ByondValue = overlay_types.as_slice().try_into()?;
+			let result = src
+				.call_id(byond_string!("set_visuals"), &[overlay_list])
+				.wrap_err("Calling set_visuals");
+			overlay_list.decrement_ref();
+			for mut overlay in overlay_types {
+				overlay.decrement_ref();
+			}
+			Ok(result?)
 		}
 		// If air is null, clear the visuals
 		Ok(_) => Ok(src

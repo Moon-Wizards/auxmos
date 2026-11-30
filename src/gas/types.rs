@@ -286,11 +286,11 @@ fn hook_init(gas_data: ByondValue) -> Result<ByondValue> {
 }
 
 fn get_reaction_info() -> BTreeMap<ReactionPriority, Reaction> {
-	let gas_reactions = ByondValue::new_global_ref()
+	let mut ssair = ByondValue::new_global_ref()
 		.read_var_id(byond_string!("SSair"))
-		.unwrap()
-		.read_var_id(byond_string!("gas_reactions"))
 		.unwrap();
+	let mut gas_reactions = ssair.read_var_id(byond_string!("gas_reactions")).unwrap();
+	ssair.decrement_ref();
 	let mut reaction_cache: BTreeMap<ReactionPriority, Reaction> = Default::default();
 	let sender = byond_callback_sender();
 	for (reaction, _) in gas_reactions.iter().unwrap() {
@@ -315,6 +315,7 @@ fn get_reaction_info() -> BTreeMap<ReactionPriority, Reaction> {
 			}
 		}
 	}
+	gas_reactions.decrement_ref();
 	reaction_cache
 }
 

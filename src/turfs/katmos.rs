@@ -415,12 +415,14 @@ fn explosively_depressurize(initial_index: TurfID, equalize_hard_turf_limit: usi
 
 						adj_info.curr_transfer_dir = Some(cur_index);
 
-						let cur_target_turf = ByondValue::new_ref(ValueType::Turf, cur_mixture.id)
+						let mut cur_target_turf = ByondValue::new_ref(ValueType::Turf, cur_mixture.id)
 							.read_var_id(byond_string!("pressure_specific_target"))?;
-						ByondValue::new_ref(ValueType::Turf, adj_mixture.id).write_var_id(
+						let result = ByondValue::new_ref(ValueType::Turf, adj_mixture.id).write_var_id(
 							byond_string!("pressure_specific_target"),
 							&cur_target_turf,
-						)?;
+						);
+						cur_target_turf.decrement_ref();
+						result?;
 						adj_orig.set(adj_info);
 					}
 				}
@@ -428,11 +430,13 @@ fn explosively_depressurize(initial_index: TurfID, equalize_hard_turf_limit: usi
 
 			let _average_moles = total_moles / (progression_order.len() - space_turf_len) as f32;
 
-			let mut hpd = ByondValue::new_global_ref()
+			let mut ssair = ByondValue::new_global_ref()
 				.read_var_id(byond_string!("SSair"))
-				.unwrap()
+				.unwrap();
+			let mut hpd = ssair
 				.read_var_id(byond_string!("high_pressure_delta"))
 				.unwrap();
+			ssair.decrement_ref();
 
 			for &cur_index in progression_order.iter().rev() {
 				let cur_orig = info.entry(cur_index).or_default();
@@ -498,6 +502,7 @@ fn explosively_depressurize(initial_index: TurfID, equalize_hard_turf_limit: usi
 
 				floor_rip_turfs.push((byond_turf, sum.into()));
 			}
+			hpd.decrement_ref();
 			Ok(floor_rip_turfs)
 		})?;
 	for (turf, sum) in floor_rip_turfs {

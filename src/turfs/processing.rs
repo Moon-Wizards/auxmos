@@ -410,8 +410,10 @@ fn post_process() {
 							return Ok(());
 						};
 						match turf.read_var_id(byond_string!("air")) {
-							Ok(air) if !air.is_null() => {
-								react_hook(air, turf).wrap_err("Reacting")?;
+							Ok(mut air) if !air.is_null() => {
+								let result = react_hook(air, turf).wrap_err("Reacting");
+								air.decrement_ref();
+								result?;
 								Ok(())
 							}
 							//turf is no longer valid for reactions

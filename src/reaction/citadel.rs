@@ -81,6 +81,7 @@ fn plasma_fire(byond_air: ByondValue, holder: ByondValue) -> Result<ByondValue> 
 		})?;
 		let mut cached_results = byond_air.read_var_id(byond_string!("reaction_results"))?;
 		cached_results.write_list_index("fire", fire_amount)?;
+		cached_results.decrement_ref();
 		if temperature > FIRE_MINIMUM_TEMPERATURE_TO_EXIST {
 			byondapi::global_call::call_global_id(
 				byond_string!("fire_expose"),
@@ -127,6 +128,7 @@ fn tritium_fire(byond_air: ByondValue, holder: ByondValue) -> Result<ByondValue>
 		let new_temp = (initial_energy + energy_released) / air.heat_capacity();
 		let mut cached_results = byond_air.read_var_id(byond_string!("reaction_results"))?;
 		cached_results.write_list_index("fire", burned_fuel)?;
+		cached_results.decrement_ref();
 		air.set_temperature(new_temp);
 		air.garbage_collect();
 		Ok((burned_fuel, energy_released, new_temp))
@@ -384,6 +386,7 @@ fn generic_fire(byond_air: ByondValue, holder: ByondValue) -> Result<ByondValue>
 			})?;
 			let mut cached_results = byond_air.read_var_id(byond_string!("reaction_results"))?;
 			cached_results.write_list_index("fire", fire_amount)?;
+			cached_results.decrement_ref();
 			if temperature > FIRE_MINIMUM_TEMPERATURE_TO_EXIST {
 				byondapi::global_call::call_global_id(
 					byond_string!("fire_expose"),
