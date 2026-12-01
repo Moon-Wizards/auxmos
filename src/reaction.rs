@@ -63,6 +63,16 @@ pub fn react_by_id(
 	})
 }
 
+pub fn clean_up_reaction_values() {
+	REACTION_VALUES.with_borrow_mut(|values| {
+		for (_, side) in values.drain() {
+			if let ReactionSide::ByondSide(mut value) = side {
+				value.decrement_ref();
+			}
+		}
+	});
+}
+
 impl Reaction {
 	/// Takes a `/datum/gas_reaction` and makes a byond reaction out of it.
 	pub fn from_byond_reaction(reaction: ByondValue) -> Result<Self> {

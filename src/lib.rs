@@ -36,6 +36,20 @@ fn atmos_callback_handle(remaining: ByondValue) -> Result<ByondValue> {
 	auxcallback::callback_processing_hook(remaining)
 }
 
+#[byondapi::bind("/proc/__auxmos_shutdown")]
+fn auxmos_shutdown() -> Result<ByondValue> {
+	auxcallback::clean_callbacks();
+	turfs::groups::flush_groups_channel();
+	#[cfg(feature = "katmos")]
+	turfs::katmos::flush_equalize_channel();
+	reaction::clean_up_reaction_values();
+	gas::types::clear_reaction_info();
+	turfs::shutdown_turfs();
+	gas::shut_down_gases();
+	gas::types::destroy_gas_info_structs();
+	Ok(ByondValue::null())
+}
+
 /// Fills in the first unused slot in the gas mixtures vector, or adds another one, then sets the argument ByondValue to point to it.
 #[byondapi::bind("/datum/gas_mixture/proc/__gasmixture_register")]
 fn register_gasmixture_hook(src: ByondValue) -> Result<ByondValue> {

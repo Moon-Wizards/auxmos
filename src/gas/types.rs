@@ -319,6 +319,10 @@ fn get_reaction_info() -> BTreeMap<ReactionPriority, Reaction> {
 	reaction_cache
 }
 
+pub fn clear_reaction_info() {
+	*REACTION_INFO.write() = None;
+}
+
 /// For updating reaction informations for auxmos, only call this when it is changed.
 #[byondapi::bind("/datum/controller/subsystem/air/proc/auxtools_update_reactions")]
 fn update_reactions() -> Result<ByondValue> {
