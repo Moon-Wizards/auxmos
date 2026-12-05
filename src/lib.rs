@@ -198,7 +198,7 @@ fn set_temperature_hook(src: ByondValue, arg_temp: ByondValue) -> Result<ByondVa
 	if v.is_finite() {
 		with_mix_mut(&src, |mix| {
 			mix.set_temperature(v.max(2.7));
-			Ok(ByondValue::null())
+			Ok(mix.get_temperature().into())
 		})
 	} else {
 		Err(eyre::eyre!(

@@ -733,17 +733,23 @@ fn send_pressure_differences(
 ) {
 	for (amt, cur_turf, adj_turf) in pressures {
 		drop(sender.try_send(Box::new(move || {
-			let (Some(turf), Some(other_turf)) =
+			let (Some(mut turf), Some(mut other_turf)) =
 				(super::turf_by_id(cur_turf), super::turf_by_id(adj_turf))
 			else {
 				return Ok(());
 			};
-			turf.call_id(
+			let result = turf.call_id(
 				byond_string!("consider_pressure_difference"),
 				&[other_turf, amt.into()],
 			)
-			.map(|_| ())
-			.wrap_err("Katmos considering pressure differences")
+			.wrap_err("Katmos considering pressure differences");
+			turf.decrement_ref();
+			other_turf.decrement_ref();
+			let mut result = result?;
+			result.decrement_ref();
+			super::processing::refresh_turf_air_mirror(cur_turf)?;
+			super::processing::refresh_turf_air_mirror(adj_turf)?;
+			Ok(())
 		})));
 	}
 }

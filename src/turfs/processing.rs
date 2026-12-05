@@ -18,6 +18,25 @@ fn thread_running_hook() -> Result<ByondValue> {
 fn finish_process_turfs(time_remaining: ByondValue) -> Result<ByondValue> {
 	Ok(process_callbacks_for_millis(time_remaining.get_number()? as u64).into())
 }
+
+pub(super) fn refresh_turf_air_mirror(id: TurfID) -> Result<()> {
+	let Some(mut turf) = super::turf_by_id(id) else {
+		return Ok(());
+	};
+	let result = turf
+		.call_id(byond_string!("refresh_auxmos_mirror"), &[])
+		.wrap_err("Refreshing turf air mirror");
+	turf.decrement_ref();
+	let mut result = result?;
+	result.decrement_ref();
+	Ok(())
+}
+
+fn queue_turf_air_mirror_refresh(id: TurfID) {
+	let sender = byond_callback_sender();
+	drop(sender.try_send(Box::new(move || refresh_turf_air_mirror(id))));
+}
+
 /// Returns: If this cycle is interrupted by overtiming or not. Starts a processing turfs cycle.
 #[byondapi::bind("/datum/controller/subsystem/air/proc/process_turfs_auxtools")]
 fn process_turf_hook(src: ByondValue, remaining: ByondValue) -> Result<ByondValue> {
@@ -51,9 +70,9 @@ fn process_turf(
 	mut ssair: ByondValue,
 ) -> Result<()> {
 	//this will block until process_turfs is called
-	let (low_pressure_turfs, _high_pressure_turfs) = {
+	let (low_pressure_turfs, _high_pressure_turfs, mirror_turfs) = {
 		let start_time = Instant::now();
-		let (low_pressure_turfs, high_pressure_turfs) =
+		let (low_pressure_turfs, high_pressure_turfs, mirror_turfs) =
 			fdm((&start_time, remaining), fdm_max_steps, equalize_enabled);
 		let bench = start_time.elapsed().as_millis();
 		let (lpt, hpt) = (low_pressure_turfs.len(), high_pressure_turfs.len());
@@ -64,8 +83,11 @@ fn process_turf(
 		)?;
 		ssair.write_var_id(byond_string!("low_pressure_turfs"), &(lpt as f32).into())?;
 		ssair.write_var_id(byond_string!("high_pressure_turfs"), &(hpt as f32).into())?;
-		(low_pressure_turfs, high_pressure_turfs)
+		(low_pressure_turfs, high_pressure_turfs, mirror_turfs)
 	};
+	for turf_id in mirror_turfs {
+		queue_turf_air_mirror_refresh(turf_id);
+	}
 	{
 		let start_time = Instant::now();
 		post_process();
@@ -126,6 +148,7 @@ fn planet_process(planet_share_ratio: f32) {
 								} else {
 									gas.copy_from_mutable(planet_atmos);
 								}
+								queue_turf_air_mirror_refresh(turf_mix.id);
 							}
 						}
 					})
@@ -273,7 +296,7 @@ fn fdm(
 	(start_time, remaining_time): (&Instant, Duration),
 	fdm_max_steps: i32,
 	equalize_enabled: bool,
-) -> (BTreeSet<TurfID>, BTreeSet<TurfID>) {
+) -> (BTreeSet<TurfID>, BTreeSet<TurfID>, BTreeSet<TurfID>) {
 	/*
 		This is the replacement system for LINDA. LINDA requires a lot of bookkeeping,
 		which, when coefficient-wise operations are this fast, is all just unnecessary overhead.
@@ -282,6 +305,7 @@ fn fdm(
 	*/
 	let mut low_pressure_turfs: BTreeSet<TurfID> = Default::default();
 	let mut high_pressure_turfs: BTreeSet<TurfID> = Default::default();
+	let mut mirror_turfs: BTreeSet<TurfID> = Default::default();
 	let mut cur_count = 1;
 	with_turf_gases_read(|arena| {
 		let space_connected = space_connected_turfs(arena);
@@ -368,6 +392,8 @@ fn fdm(
 					})
 					.partition(|&(_, _, max_diff, _)| max_diff <= 5.0);
 
+				mirror_turfs.extend(low_pressure.iter().map(|(id, _, _, _)| *id));
+				mirror_turfs.extend(high_pressure.iter().map(|(id, _, _, _)| *id));
 				high_pressure_turfs.par_extend(high_pressure.par_iter().map(|(i, _, _, _)| i));
 				low_pressure_turfs.par_extend(low_pressure.par_iter().map(|(i, _, _, _)| i));
 				//tossing things around is already handled by katmos, so we don't need to do it here.
@@ -414,7 +440,7 @@ fn fdm(
 			cur_count += 1;
 		}
 	});
-	(low_pressure_turfs, high_pressure_turfs)
+	(low_pressure_turfs, high_pressure_turfs, mirror_turfs)
 }
 
 // Checks if the gas can react or can update visuals, returns None if not.
@@ -473,6 +499,7 @@ fn post_process() {
 								let result = react_hook(air, turf).wrap_err("Reacting");
 								air.decrement_ref();
 								result?;
+								refresh_turf_air_mirror(id)?;
 								Ok(())
 							}
 							//turf is no longer valid for reactions
@@ -486,6 +513,7 @@ fn post_process() {
 						let Some(turf) = super::turf_by_id(id) else {
 							return Ok(());
 						};
+						refresh_turf_air_mirror(id)?;
 						update_visuals(turf).wrap_err("Updating Visuals")?;
 						Ok(())
 					})));
