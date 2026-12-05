@@ -369,11 +369,10 @@ static PLANETARY_ATMOS: RwLock<Option<IndexMap<u32, Mixture, FxBuildHasher>>> = 
 static TASKS: RwLock<()> = RwLock::new(());
 
 pub fn wait_for_tasks() {
-	match TASKS.try_write_for(Duration::from_secs(5)) {
-		Some(_) => (),
-		None => panic!(
-			"Threads failed to release resources within 5 seconds, this may indicate a deadlock!"
-		),
+	if TASKS.try_write_for(Duration::from_secs(5)).is_none() {
+		eprintln!(
+			"auxmos: a processing thread did not release its resources within 5 seconds; continuing shutdown anyway"
+		);
 	}
 }
 #[byondapi::init]
@@ -389,8 +388,12 @@ pub fn initialize_turfs() {
 
 pub fn shutdown_turfs() {
 	wait_for_tasks();
-	TURF_GASES.write().as_mut().unwrap().clear();
-	PLANETARY_ATMOS.write().as_mut().unwrap().clear();
+	if let Some(gases) = TURF_GASES.write().as_mut() {
+		gases.clear();
+	}
+	if let Some(planetary_atmos) = PLANETARY_ATMOS.write().as_mut() {
+		planetary_atmos.clear();
+	}
 }
 
 fn with_turf_gases_read<T, F>(f: F) -> T
@@ -517,7 +520,8 @@ fn determine_turf_flag(src: &ByondValue) -> i32 {
 fn hook_infos(src: ByondValue) -> Result<ByondValue> {
 	let id = src.get_ref()?;
 	with_turf_gases_write(|arena| -> Result<()> {
-		if let Some(mut adjacent_list) = src.read_var_id(byond_string!("atmos_adjacent_turfs")).ok() {
+		if let Some(mut adjacent_list) = src.read_var_id(byond_string!("atmos_adjacent_turfs")).ok()
+		{
 			let result = if adjacent_list.is_list() {
 				arena.update_adjacencies(id, &adjacent_list)
 			} else if let Some(&idx) = arena.map.get(&id) {

@@ -33,8 +33,12 @@ pub fn initialize_gases() {
 
 pub fn shut_down_gases() {
 	crate::turfs::wait_for_tasks();
-	GAS_MIXTURES.write().as_mut().unwrap().clear();
-	NEXT_GAS_IDS.write().as_mut().unwrap().clear();
+	if let Some(mixtures) = GAS_MIXTURES.write().as_mut() {
+		mixtures.clear();
+	}
+	if let Some(next_gas_ids) = NEXT_GAS_IDS.write().as_mut() {
+		next_gas_ids.clear();
+	}
 }
 
 impl GasArena {

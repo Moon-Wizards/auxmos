@@ -4,7 +4,7 @@ mod citadel;
 #[cfg(feature = "yogs_reactions")]
 mod yogs;
 
-use crate::gas::{gas_idx_to_id, total_num_gases, GasIDX, Mixture};
+use crate::gas::{GasIDX, Mixture, gas_idx_to_id, total_num_gases};
 use byondapi::prelude::*;
 use eyre::{Context, Result};
 use float_ord::FloatOrd;
@@ -65,11 +65,7 @@ pub fn react_by_id(
 
 pub fn clean_up_reaction_values() {
 	REACTION_VALUES.with_borrow_mut(|values| {
-		for (_, side) in values.drain() {
-			if let ReactionSide::ByondSide(mut value) = side {
-				value.decrement_ref();
-			}
-		}
+		values.clear();
 	});
 }
 

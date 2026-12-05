@@ -223,9 +223,15 @@ pub fn initialize_gas_info_structs() {
 
 pub fn destroy_gas_info_structs() {
 	crate::turfs::wait_for_tasks();
-	GAS_INFO_BY_STRING.write().as_mut().unwrap().clear();
-	GAS_INFO_BY_IDX.write().as_mut().unwrap().clear();
-	GAS_SPECIFIC_HEATS.write().as_mut().unwrap().clear();
+	if let Some(by_string) = GAS_INFO_BY_STRING.write().as_mut() {
+		by_string.clear();
+	}
+	if let Some(by_idx) = GAS_INFO_BY_IDX.write().as_mut() {
+		by_idx.clear();
+	}
+	if let Some(specific_heats) = GAS_SPECIFIC_HEATS.write().as_mut() {
+		specific_heats.clear();
+	}
 	TOTAL_NUM_GASES.store(0, Ordering::Release);
 	CACHED_GAS_IDS.with_borrow_mut(|gas_ids| {
 		gas_ids.clear();
