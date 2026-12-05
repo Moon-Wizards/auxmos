@@ -1,5 +1,5 @@
 use super::*;
-use crate::{react_hook, GasArena};
+use crate::{GasArena, react_hook};
 use auxcallback::{byond_callback_sender, process_callbacks_for_millis};
 use byondapi::{byond_string, prelude::*};
 use coarsetime::{Duration, Instant};
@@ -134,12 +134,59 @@ fn planet_process(planet_share_ratio: f32) {
 	});
 }
 
+fn space_connected_turfs(arena: &TurfGases) -> BTreeSet<NodeIndex> {
+	GasArena::with_all_mixtures(|all_mixtures| {
+		let is_immutable = |index: NodeIndex| {
+			arena
+				.get(index)
+				.and_then(|mixture| all_mixtures.get(mixture.mix))
+				.is_some_and(|gas| gas.read().is_immutable())
+		};
+		let is_mutable_non_planet = |index: NodeIndex| {
+			arena.get(index).is_some_and(|mixture| {
+				mixture.planetary_atmos.is_none()
+					&& all_mixtures
+						.get(mixture.mix)
+						.is_some_and(|gas| !gas.read().is_immutable())
+			})
+		};
+
+		let mut connected: BTreeSet<NodeIndex> = Default::default();
+		let mut frontier: Vec<NodeIndex> = Default::default();
+
+		for &index in arena.map.values() {
+			if !is_immutable(index) {
+				continue;
+			}
+			for neighbor in arena.adjacent_node_ids(index) {
+				if is_mutable_non_planet(neighbor) && connected.insert(neighbor) {
+					frontier.push(neighbor);
+				}
+			}
+		}
+
+		while let Some(index) = frontier.pop() {
+			for neighbor in arena.adjacent_node_ids(index) {
+				if !connected.contains(&neighbor)
+					&& is_mutable_non_planet(neighbor)
+					&& connected.insert(neighbor)
+				{
+					frontier.push(neighbor);
+				}
+			}
+		}
+
+		connected
+	})
+}
+
 // Compares with neighbors, returning early if any of them are valid.
 fn should_process(
 	index: NodeIndex,
 	mixture: &TurfMixture,
 	all_mixtures: &[RwLock<Mixture>],
 	arena: &TurfGases,
+	space_connected: &BTreeSet<NodeIndex>,
 ) -> bool {
 	mixture.enabled()
 		&& arena.adjacent_node_ids(index).next().is_some()
@@ -147,6 +194,9 @@ fn should_process(
 			.get(mixture.mix)
 			.and_then(RwLock::try_read)
 			.is_some_and(|gas| {
+				if space_connected.contains(&index) && gas.total_moles() > 0.0 {
+					return true;
+				}
 				for entry in arena.adjacent_mixes(index, all_mixtures) {
 					if let Some(mix) = entry.try_read() {
 						if gas.temperature_compare(&mix)
@@ -234,6 +284,7 @@ fn fdm(
 	let mut high_pressure_turfs: BTreeSet<TurfID> = Default::default();
 	let mut cur_count = 1;
 	with_turf_gases_read(|arena| {
+		let space_connected = space_connected_turfs(arena);
 		loop {
 			if cur_count > fdm_max_steps || start_time.elapsed() >= remaining_time {
 				break;
@@ -253,7 +304,9 @@ fn fdm(
 					*/
 					.par_values()
 					.map(|&idx| (idx, arena.get(idx).unwrap()))
-					.filter(|(index, mixture)| should_process(*index, mixture, all_mixtures, arena))
+					.filter(|(index, mixture)| {
+						should_process(*index, mixture, all_mixtures, arena, &space_connected)
+					})
 					.filter_map(|(index, _)| process_cell(index, all_mixtures, arena))
 					.collect_vec_list();
 				/*
@@ -294,8 +347,14 @@ fn fdm(
 							*/
 							{
 								let gas: &mut Mixture = &mut entry.write();
-								gas.multiply(1.0 - (adj_amount as f32 * GAS_DIFFUSION_CONSTANT));
-								gas.merge(&end_gas);
+								if space_connected.contains(&i) {
+									gas.clear();
+								} else {
+									gas.multiply(
+										1.0 - (adj_amount as f32 * GAS_DIFFUSION_CONSTANT),
+									);
+									gas.merge(&end_gas);
+								}
 							}
 							/*
 								If there is neither a major pressure difference

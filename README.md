@@ -1,3 +1,11 @@
+MoonWizard-ified fork of auxmos, mainly developed for [Mixite/13](https://github.com/Moon-Wizards/Mixite-13).
+
+Because fast air simulator go wheee.
+
+Excuse the terrible rust code, I am not a Rust developer.
+
+---
+
 Rust-based atmospherics for Space Station 13 using [byondapi](https://github.com/spacestation13/byondapi-rs).
 
 The compiled binary on Citadel is compiled for Citadel's CPU, which therefore means that it uses [AVX2 fused-multiply-accumulate](https://en.wikipedia.org/wiki/Advanced_Vector_Extensions#Advanced_Vector_Extensions_2).
