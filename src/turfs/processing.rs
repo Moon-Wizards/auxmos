@@ -4,7 +4,7 @@ use auxcallback::{byond_callback_sender, process_callbacks_for_millis};
 use byondapi::{byond_string, prelude::*};
 use coarsetime::{Duration, Instant};
 use parking_lot::RwLock;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use tinyvec::TinyVec;
 
 /// Returns: If a processing thread is running or not.
@@ -157,7 +157,7 @@ fn planet_process(planet_share_ratio: f32) {
 	});
 }
 
-fn space_connected_turfs(arena: &TurfGases) -> BTreeSet<NodeIndex> {
+fn space_drain_distances(arena: &TurfGases) -> BTreeMap<NodeIndex, u32> {
 	GasArena::with_all_mixtures(|all_mixtures| {
 		let is_immutable = |index: NodeIndex| {
 			arena
@@ -173,34 +173,50 @@ fn space_connected_turfs(arena: &TurfGases) -> BTreeSet<NodeIndex> {
 						.is_some_and(|gas| !gas.read().is_immutable())
 			})
 		};
+		let is_vacuum_space = |index: NodeIndex| {
+			arena
+				.get(index)
+				.is_some_and(|mixture| mixture.planetary_atmos.is_none())
+				&& is_immutable(index)
+		};
 
-		let mut connected: BTreeSet<NodeIndex> = Default::default();
-		let mut frontier: Vec<NodeIndex> = Default::default();
+		let mut distances: BTreeMap<NodeIndex, u32> = Default::default();
+		let mut frontier: VecDeque<NodeIndex> = Default::default();
 
 		for &index in arena.map.values() {
-			if !is_immutable(index) {
+			if !is_vacuum_space(index) {
 				continue;
 			}
 			for neighbor in arena.adjacent_node_ids(index) {
-				if is_mutable_non_planet(neighbor) && connected.insert(neighbor) {
-					frontier.push(neighbor);
+				if is_mutable_non_planet(neighbor) && !distances.contains_key(&neighbor) {
+					distances.insert(neighbor, 1);
+					frontier.push_back(neighbor);
 				}
 			}
 		}
 
-		while let Some(index) = frontier.pop() {
+		while let Some(index) = frontier.pop_front() {
+			let next_distance = distances[&index] + 1;
 			for neighbor in arena.adjacent_node_ids(index) {
-				if !connected.contains(&neighbor)
-					&& is_mutable_non_planet(neighbor)
-					&& connected.insert(neighbor)
-				{
-					frontier.push(neighbor);
+				if is_mutable_non_planet(neighbor) && !distances.contains_key(&neighbor) {
+					distances.insert(neighbor, next_distance);
+					frontier.push_back(neighbor);
 				}
 			}
 		}
 
-		connected
+		distances
 	})
+}
+
+/// Fraction of a turf's gas that survives one FDM step at the given graph distance from space.
+///
+/// Tuning lives in [`crate::gas::constants`]: 50% is removed one tile from space, falling off as
+/// `0.5 / (1 + 0.1 * (distance - 1))`, so distance 20 still removes ~17.2% per step. A reciprocal
+/// falloff never reaches zero, unlike an exponential curve, while staying simple and stable.
+fn space_drain_multiplier(distance: u32) -> f32 {
+	let distance = distance.max(1) as f32;
+	1.0 - SPACE_DRAIN_NEAR_RATE / (1.0 + SPACE_DRAIN_DISTANCE_FALLOFF * (distance - 1.0))
 }
 
 // Compares with neighbors, returning early if any of them are valid.
@@ -209,7 +225,7 @@ fn should_process(
 	mixture: &TurfMixture,
 	all_mixtures: &[RwLock<Mixture>],
 	arena: &TurfGases,
-	space_connected: &BTreeSet<NodeIndex>,
+	space_distances: &BTreeMap<NodeIndex, u32>,
 ) -> bool {
 	mixture.enabled()
 		&& arena.adjacent_node_ids(index).next().is_some()
@@ -217,7 +233,7 @@ fn should_process(
 			.get(mixture.mix)
 			.and_then(RwLock::try_read)
 			.is_some_and(|gas| {
-				if space_connected.contains(&index) && gas.total_moles() > 0.0 {
+				if space_distances.contains_key(&index) && gas.total_moles() > 0.0 {
 					return true;
 				}
 				for entry in arena.adjacent_mixes(index, all_mixtures) {
@@ -308,7 +324,7 @@ fn fdm(
 	let mut mirror_turfs: BTreeSet<TurfID> = Default::default();
 	let mut cur_count = 1;
 	with_turf_gases_read(|arena| {
-		let space_connected = space_connected_turfs(arena);
+		let space_distances = space_drain_distances(arena);
 		loop {
 			if cur_count > fdm_max_steps || start_time.elapsed() >= remaining_time {
 				break;
@@ -329,7 +345,7 @@ fn fdm(
 					.par_values()
 					.map(|&idx| (idx, arena.get(idx).unwrap()))
 					.filter(|(index, mixture)| {
-						should_process(*index, mixture, all_mixtures, arena, &space_connected)
+						should_process(*index, mixture, all_mixtures, arena, &space_distances)
 					})
 					.filter_map(|(index, _)| process_cell(index, all_mixtures, arena))
 					.collect_vec_list();
@@ -348,15 +364,9 @@ fn fdm(
 						let m = arena.get(i).unwrap();
 						all_mixtures.get(m.mix).map(|entry| {
 							let mut max_diff = 0.0_f32;
-							let moved_pressure = {
-								let gas = entry.read();
-								gas.return_pressure() * GAS_DIFFUSION_CONSTANT
-							};
-							for pressure_diff in &mut pressure_diffs {
-								// pressure_diff.1 here was set to a negative above, so we just add.
-								pressure_diff.1 += moved_pressure;
-								max_diff = max_diff.max(pressure_diff.1.abs());
-							}
+							let drain_multiplier = space_distances
+								.get(&i)
+								.map_or(1.0, |&distance| space_drain_multiplier(distance));
 							/*
 								1.0 - GAS_DIFFUSION_CONSTANT * adj_amount is going to be
 								precisely equal to the amount the surrounding tiles'
@@ -369,16 +379,18 @@ fn fdm(
 								this gas. So, 1.0 - (0.125 * adj_amount) = 0.625--
 								exactly the amount those gases "took" from this.
 							*/
-							{
-								let gas: &mut Mixture = &mut entry.write();
-								if space_connected.contains(&i) {
-									gas.clear();
-								} else {
-									gas.multiply(
-										1.0 - (adj_amount as f32 * GAS_DIFFUSION_CONSTANT),
-									);
-									gas.merge(&end_gas);
-								}
+							let moved_pressure = {
+								let mut gas = entry.write();
+								gas.multiply(1.0 - (adj_amount as f32 * GAS_DIFFUSION_CONSTANT));
+								gas.merge(&end_gas);
+								gas.multiply(drain_multiplier);
+								// Pressure processing must see the post-drain mixture.
+								gas.return_pressure() * GAS_DIFFUSION_CONSTANT
+							};
+							for pressure_diff in &mut pressure_diffs {
+								// pressure_diff.1 here was set to a negative above, so we just add.
+								pressure_diff.1 += moved_pressure;
+								max_diff = max_diff.max(pressure_diff.1.abs());
 							}
 							/*
 								If there is neither a major pressure difference

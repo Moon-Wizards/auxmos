@@ -62,6 +62,14 @@ pub const MINIMUM_TEMPERATURE_START_SUPERCONDUCTION: f32 = T20C + 200.0;
 /// The amount of gas that is diffused between tiles every tick. Must be less than 1/6.
 pub const GAS_DIFFUSION_CONSTANT: f32 = 0.125;
 
+/// Fraction of a turf's gas removed per FDM step one tile away from vacuum space.
+/// The sink uses `NEAR_RATE / (1 + DISTANCE_FALLOFF * (distance - 1))`, so:
+/// distance 1 removes 50%, distance 10 removes ~26.3%, distance 20 removes ~17.2%.
+pub const SPACE_DRAIN_NEAR_RATE: f32 = 0.5;
+/// How quickly the space sink weakens with atmospheric-graph distance.
+/// Higher values make distant turfs drain less; this one keeps distance 20 substantial.
+pub const SPACE_DRAIN_DISTANCE_FALLOFF: f32 = 0.1;
+
 /// This number minus the number of adjacent turfs is how much the original gas needs to be multiplied by to represent loss by diffusion
 pub const GAS_LOSS_CONSTANT: f32 = 1.0 / GAS_DIFFUSION_CONSTANT;
 

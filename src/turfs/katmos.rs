@@ -415,12 +415,14 @@ fn explosively_depressurize(initial_index: TurfID, equalize_hard_turf_limit: usi
 
 						adj_info.curr_transfer_dir = Some(cur_index);
 
-						let mut cur_target_turf = ByondValue::new_ref(ValueType::Turf, cur_mixture.id)
-							.read_var_id(byond_string!("pressure_specific_target"))?;
-						let result = ByondValue::new_ref(ValueType::Turf, adj_mixture.id).write_var_id(
-							byond_string!("pressure_specific_target"),
-							&cur_target_turf,
-						);
+						let mut cur_target_turf =
+							ByondValue::new_ref(ValueType::Turf, cur_mixture.id)
+								.read_var_id(byond_string!("pressure_specific_target"))?;
+						let result = ByondValue::new_ref(ValueType::Turf, adj_mixture.id)
+							.write_var_id(
+								byond_string!("pressure_specific_target"),
+								&cur_target_turf,
+							);
 						cur_target_turf.decrement_ref();
 						result?;
 						adj_orig.set(adj_info);
@@ -570,13 +572,12 @@ fn flood_fill_zones(
 				}
 
 				if adj_mixture.is_immutable() {
-					// Uh oh! looks like someone opened an airlock to space! TIME TO SUCK ALL THE AIR OUT!!!
-					// NOT ONE OF YOU IS GONNA SURVIVE THIS
-					// (I just made explosions less laggy, you're welcome)
-					drop(sender.try_send(Box::new(move || {
-						explosively_depressurize(cur_turf_id, equalize_hard_turf_limit)
-							.wrap_err("Decompressing")
-					})));
+					if adj_mixture.planetary_atmos.is_some() {
+						drop(sender.try_send(Box::new(move || {
+							explosively_depressurize(cur_turf_id, equalize_hard_turf_limit)
+								.wrap_err("Decompressing")
+						})));
+					}
 					ignore_zone = true;
 				}
 
@@ -738,11 +739,12 @@ fn send_pressure_differences(
 			else {
 				return Ok(());
 			};
-			let result = turf.call_id(
-				byond_string!("consider_pressure_difference"),
-				&[other_turf, amt.into()],
-			)
-			.wrap_err("Katmos considering pressure differences");
+			let result = turf
+				.call_id(
+					byond_string!("consider_pressure_difference"),
+					&[other_turf, amt.into()],
+				)
+				.wrap_err("Katmos considering pressure differences");
 			turf.decrement_ref();
 			other_turf.decrement_ref();
 			let mut result = result?;
