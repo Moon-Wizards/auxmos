@@ -63,7 +63,7 @@ pub fn react_by_id(
 	})
 }
 
-pub fn clean_up_reaction_values() {
+pub fn clear_reaction_values() {
 	REACTION_VALUES.with_borrow_mut(|values| {
 		values.clear();
 	});

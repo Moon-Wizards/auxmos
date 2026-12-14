@@ -236,11 +236,11 @@ impl GasArena {
 	/// If not called from the main thread
 	/// If `NEXT_GAS_IDS` hasn't been initialized, somehow.
 	pub fn unregister_mix(mix: &ByondValue) {
-		if let Ok(idx) = mix.read_number_id(byond_string!("_extools_pointer_gasmixture")) {
-			let mut next_gas_ids = NEXT_GAS_IDS.write();
-			next_gas_ids.as_mut().unwrap().push(idx as usize);
-		} else {
-			panic!("Tried to unregister uninitialized mix")
+		let Ok(idx) = mix.read_number_id(byond_string!("_extools_pointer_gasmixture")) else {
+			return;
+		};
+		if let Some(next_gas_ids) = NEXT_GAS_IDS.write().as_mut() {
+			next_gas_ids.push(idx as usize);
 		}
 	}
 }

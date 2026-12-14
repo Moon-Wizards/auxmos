@@ -216,6 +216,13 @@ static GAS_SPECIFIC_HEATS: RwLock<Option<Vec<f32>>> = RwLock::new(None);
 
 #[byondapi::init]
 pub fn initialize_gas_info_structs() {
+	TOTAL_NUM_GASES.store(0, Ordering::Release);
+	CACHED_GAS_IDS.with_borrow_mut(|gas_ids| {
+		gas_ids.clear();
+	});
+	CACHED_IDX_TO_STRINGS.with_borrow_mut(|gas_ids| {
+		gas_ids.clear();
+	});
 	*GAS_INFO_BY_STRING.write() = Some(DashMap::with_hasher(FxBuildHasher));
 	*GAS_INFO_BY_IDX.write() = Some(Vec::new());
 	*GAS_SPECIFIC_HEATS.write() = Some(Vec::new());
@@ -292,6 +299,7 @@ fn hook_init(gas_data: ByondValue) -> Result<ByondValue> {
 }
 
 fn get_reaction_info() -> BTreeMap<ReactionPriority, Reaction> {
+	crate::reaction::clear_reaction_values();
 	let mut ssair = ByondValue::new_global_ref()
 		.read_var_id(byond_string!("SSair"))
 		.unwrap();

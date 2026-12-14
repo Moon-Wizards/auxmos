@@ -42,11 +42,7 @@ fn auxmos_shutdown() -> Result<ByondValue> {
 	turfs::groups::flush_groups_channel();
 	#[cfg(feature = "katmos")]
 	turfs::katmos::flush_equalize_channel();
-	reaction::clean_up_reaction_values();
-	gas::types::clear_reaction_info();
-	turfs::shutdown_turfs();
-	gas::shut_down_gases();
-	gas::types::destroy_gas_info_structs();
+	turfs::wait_for_tasks();
 	Ok(ByondValue::null())
 }
 
@@ -436,10 +432,14 @@ fn scrub_into_hook(
 /// Marks the mix as immutable, meaning it will never change. This cannot be undone.
 #[byondapi::bind("/datum/gas_mixture/proc/mark_immutable")]
 fn mark_immutable_hook(src: ByondValue) -> Result<ByondValue> {
-	with_mix_mut(&src, |mix| {
+	let Ok(id) = src.read_number_id(byond_string!("_extools_pointer_gasmixture")) else {
+		return Ok(ByondValue::null());
+	};
+	let _ = GasArena::with_gas_mixture_mut(id as usize, |mix| {
 		mix.mark_immutable();
-		Ok(ByondValue::null())
-	})
+		Ok(())
+	});
+	Ok(ByondValue::null())
 }
 
 /// Clears the gas mixture my removing all of its gases.
