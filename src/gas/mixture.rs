@@ -248,7 +248,11 @@ impl Mixture {
 	}
 	/// Pressure. Kilopascals.
 	pub fn return_pressure(&self) -> f32 {
-		self.total_moles() * R_IDEAL_GAS_EQUATION * self.temperature / self.volume
+		if self.volume <= 0.0 {
+			0.0
+		} else {
+			self.total_moles() * R_IDEAL_GAS_EQUATION * self.temperature / self.volume
+		}
 	}
 	/// Thermal energy. Joules?
 	pub fn thermal_energy(&self) -> f32 {
@@ -703,6 +707,22 @@ mod tests {
 		register_gas_manually("o2", 20.0);
 		register_gas_manually("n2", 20.0);
 		register_gas_manually("n2o", 20.0);
+	}
+
+	#[test]
+	fn test_return_pressure_zero_volume() {
+		let zero_volume = Mixture::from_vol(0.0);
+		let pressure = zero_volume.return_pressure();
+		assert!(pressure.is_finite());
+		assert_eq!(pressure, 0.0);
+
+		let mut positive_volume = Mixture::from_vol(10.0);
+		positive_volume.moles.push(2.0);
+		positive_volume.set_temperature(300.0);
+		assert_eq!(
+			positive_volume.return_pressure(),
+			2.0 * R_IDEAL_GAS_EQUATION * 300.0 / 10.0
+		);
 	}
 
 	#[test]
